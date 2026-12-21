@@ -405,9 +405,16 @@ Result<PS5Joypad> PS5Joypad::create(const DeviceDefinition &device) {
     std::cerr << "DualSense USB gadget open(/dev/vibeshine-ds5) failed: " << strerror(errno) << '\n';
   } else {
     vibeshine_ds5_create create{};
-    create.slot = static_cast<__u32>(mac_address[5] % VIBESHINE_DS5_SLOTS);
     std::copy(mac_address.begin(), mac_address.end(), create.mac);
-    if (ioctl(gadget_fd, VIBESHINE_DS5_CREATE, &create) != 0) {
+    // The MAC only picks the preferred slot: random addresses collide, and a
+    // busy slot says nothing about the others.
+    int created = -1;
+    for (unsigned i = 0; i < VIBESHINE_DS5_SLOTS; ++i) {
+      create.slot = (mac_address[5] + i) % VIBESHINE_DS5_SLOTS;
+      created = ioctl(gadget_fd, VIBESHINE_DS5_CREATE, &create);
+      if (created == 0 || errno != EBUSY) break;
+    }
+    if (created != 0) {
       std::cerr << "DualSense USB gadget CREATE failed: " << strerror(errno) << '\n';
       close(gadget_fd);
     } else {
