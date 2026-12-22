@@ -9,7 +9,7 @@ InputtinoPS5Joypad *inputtino_joypad_ps5_create(const InputtinoDeviceDefinition 
       .product_id = device->product_id,
       .version = device->version,
       .device_phys = device->device_phys ? device->device_phys : "00:11:22:33:44:55",
-      .device_uniq = device->device_uniq ? device->device_uniq : "00:11:22:33:44:55",
+      .device_uniq = device->device_uniq ? device->device_uniq : "",
   });
   if (joypad_) {
     return reinterpret_cast<InputtinoPS5Joypad *>(new inputtino::PS5Joypad(std::move(*joypad_)));

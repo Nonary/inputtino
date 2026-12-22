@@ -40,13 +40,19 @@ class DualSenseNodesTest(unittest.TestCase):
         uapi = build / "libvirtualgamepad/linux/vibeshine-ds5/vibeshine_ds5_uapi.h"
         uapi.parent.mkdir(parents=True)
         uapi.write_text(FAKE_UAPI)
+        export_header = build / "inputtino/export_shared.h"
+        export_header.write_text("#define LIBINPUTTINO_EXPORT\n")
         cls.binary = build / "dualsense_nodes"
         subprocess.run(
             [
                 "c++", "-std=c++17", "-pthread",
                 "-I", ROOT / "include", "-I", ROOT / "src/uhid/include",
-                "-I", uapi.parent, source, ROOT / "tests/dualsense_nodes_fake_driver.cpp",
-                "-Wl,--wrap=open,--wrap=ioctl,--wrap=poll", "-o", cls.binary,
+                "-I", build, "-I", uapi.parent, source,
+                ROOT / "src/c-bindings/joypad_ps5.cpp", ROOT / "tests/dualsense_nodes_fake_driver.cpp",
+                "-Wl,--wrap=open,--wrap=ioctl,--wrap=poll",
+                "-Wl,--wrap=_ZNSt13random_device7_M_initERKNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEEE",
+                "-Wl,--wrap=_ZNSt13random_device7_M_finiEv,--wrap=_ZNSt13random_device9_M_getvalEv",
+                "-o", cls.binary,
             ],
             check=True,
         )
@@ -109,3 +115,14 @@ class DualSenseNodesTest(unittest.TestCase):
         fallback = self.add_pad(20, "02:00:00:00:00:fb", usb=False)
         self.add_pad(30, "02:00:00:00:00:fb", usb=True)
         self.assertEqual(self.run_backend("enodev"), [["3"], ["1"], fallback])
+
+    def test_c_api_defaults_keep_each_pads_nodes(self):
+        self.maxDiff = None
+        first = self.add_pad(10, "", usb=True)
+        second = self.add_pad(20, "", usb=True)
+        (self.hid_bus / "0003:054C:0CE6.0014").rename(self.root / "second-pad")
+        self.assertEqual(self.run_backend("c-api"), [[], first, second])
+
+    def test_c_api_preserves_explicit_mac(self):
+        mac = "02:00:00:00:00:fb"
+        self.assertEqual(self.run_backend("c-api", mac), [[mac]])
