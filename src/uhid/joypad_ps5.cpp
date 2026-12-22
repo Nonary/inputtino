@@ -472,41 +472,44 @@ std::string PS5Joypad::get_mac_address() const {
 }
 
 /**
- * The trick here is to match the devices under /sys/devices/virtual/misc/uhid/
- * with the MAC address that we've set for the current device
+ * Match the input devices by the MAC address set for this controller.
  *
  * @returns a list of paths to the created input devices ex:
  * /sys/devices/virtual/misc/uhid/0003:054C:0CE6.000D/input/input58/
  */
 std::vector<std::string> PS5Joypad::get_sys_nodes() const {
   std::vector<std::string> nodes;
+  const auto target_mac = get_mac_address();
   if (_state && _state->gadget_fd >= 0) {
-    const auto usb_root = std::filesystem::path("/sys/bus/usb/devices");
-    if (std::filesystem::exists(usb_root)) {
-      for (const auto &entry : std::filesystem::directory_iterator{usb_root}) {
-        std::ifstream vendor{entry.path() / "idVendor"};
-        std::ifstream product{entry.path() / "idProduct"};
-        std::string vid, pid;
-        if (!(vendor >> vid) || !(product >> pid)) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    for (const auto &entry : fs::directory_iterator{"/sys/bus/hid/devices", ec}) {
+      if (entry.path().filename().string().rfind("0003:054C:0CE6.", 0) != 0) {
+        continue;
+      }
+
+      // Resolve the HID link to check its USB interface parent. A UHID device
+      // can also advertise BUS_USB.
+      const auto hid = fs::canonical(entry.path(), ec);
+      if (ec || !fs::exists(hid.parent_path() / "bInterfaceNumber", ec)) {
+        continue;
+      }
+
+      // hid-playstation exposes the pairing MAC as uniq on each input device.
+      for (const auto &input : fs::directory_iterator{hid / "input", ec}) {
+        if (!input.is_directory(ec)) {
           continue;
         }
-        if (vid != "054c" || pid != "0ce6") {
-          continue;
-        }
-        auto hid_root = entry.path();
-        if (std::filesystem::exists(hid_root / "input")) {
-          for (const auto &input_entry : std::filesystem::directory_iterator{hid_root / "input"}) {
-            if (input_entry.is_directory()) {
-              nodes.push_back(input_entry.path().string());
-            }
-          }
+        std::ifstream uniq{input.path() / "uniq"};
+        std::string mac;
+        if (std::getline(uniq, mac) && mac == target_mac) {
+          nodes.push_back(input.path().string());
         }
       }
     }
     return nodes;
   }
   auto base_path = "/sys/devices/virtual/misc/uhid/";
-  auto target_mac = get_mac_address();
   if (std::filesystem::exists(base_path)) {
     auto uhid_entries = std::filesystem::directory_iterator{base_path};
     for (auto uhid_entry : uhid_entries) {
